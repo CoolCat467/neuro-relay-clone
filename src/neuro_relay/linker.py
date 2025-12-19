@@ -1,16 +1,17 @@
-# src/dev/nakurity/link_server.py
+from __future__ import annotations
+
 import asyncio
 import uuid
-from .client import NakurityClient
+from neuro_relay.client import NakurityClient
 from neuro_api.server import RegisterActionsData
 
 class NakurityLink:
-    def __init__(self, nakurity_client: NakurityClient | None):
+    def __init__(self, nakurity_client: NakurityClient | None) -> None:
         self.traffic = asyncio.Queue()
         self._bg_task = None
         self.nakurity_client = nakurity_client
 
-    async def register_actions(self, data: dict):
+    async def register_actions(self, data: dict) -> None:
         actions = data.get("actions", {})
         traffic_id = uuid.uuid4()
         await self.traffic.put({
@@ -19,7 +20,7 @@ class NakurityLink:
             "payload": actions
         })
 
-    async def send_event(self, data: dict):
+    async def send_event(self, data: dict) -> None:
         event = data.get("event")
         payload = data.get("data", {})
         from_integration = data.get("from", "unknown")
@@ -35,7 +36,7 @@ class NakurityLink:
     # ---------------------- #
     #   Background Handling  #
     # ---------------------- #
-    async def _handle_traffic(self):
+    async def _handle_traffic(self) -> None:
         """Continuously handle traffic items queued by API routes."""
         while True:
             item = await self.traffic.get()
@@ -143,12 +144,12 @@ class NakurityLink:
     # ---------------------- #
     #     Server Control     #
     # ---------------------- #
-    async def start(self):
+    async def start(self) -> None:
         # spawn background processor
         self._bg_task = asyncio.create_task(self._handle_traffic())
         print("[Nakurity Link] started")
 
-    async def stop(self):
+    async def stop(self) -> None:
         if self._bg_task:
             self._bg_task.cancel()
             try:

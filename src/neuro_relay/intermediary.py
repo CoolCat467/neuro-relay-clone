@@ -1,14 +1,3 @@
-# src/dev/nakurity/intermediary.py
-import asyncio
-import json
-import traceback
-from typing import Dict, Any, Optional
-
-import websockets
-from websockets.server import WebSocketServerProtocol
-from ..utils.loadconfig import load_config
-from .linker import NakurityLink
-
 """
 Intermediary WebSocket server:
 - Accepts connections from Neuro-OS (type="neuro-os") and other integrations (type="integration")
@@ -17,8 +6,20 @@ Intermediary WebSocket server:
 - Subsequent messages are routed as JSON blobs. Binary payloads should be base64-encoded by clients.
 """
 
+from __future__ import annotations
+
 import pickle
 from pathlib import Path
+import asyncio
+import json
+import traceback
+from typing import Dict, Any, Optional
+import websockets
+from websockets.server import WebSocketServerProtocol
+from neuro_relay.utils import load_config
+from neuro_relay.linker import NakurityLink
+
+
 
 cfg = load_config()
 
@@ -29,7 +30,7 @@ QUEUE_FILE = Path(cfg.get("intermediary", {}).get("relay_queue", "relay_message_
 AUTH_TOKEN = cfg.get("intermediary", {}).get("auth_token", "super-secret-token")
 
 class Intermediary:
-    def __init__(self, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT):
+    def __init__(self, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> None:
         self.host = host
         self.port = port
         # name -> websocket for integrations
@@ -56,7 +57,7 @@ class Intermediary:
 
         self.nakurity_outbound_client: NakurityLink
 
-    def _load_persisted_queue(self):
+    def _load_persisted_queue(self) -> None:
         if QUEUE_FILE.exists():
             try:
                 items = pickle.loads(QUEUE_FILE.read_bytes())
@@ -66,7 +67,7 @@ class Intermediary:
             except Exception:
                 print("[Intermediary] Failed to load persisted queue.")
 
-    async def persist_queue(self):
+    async def persist_queue(self) -> None:
         items = []
         qcopy = asyncio.Queue()
         while not self.queue.empty():
@@ -85,7 +86,7 @@ class Intermediary:
                 unified[f"{integration}.{act_name}"] = schema
         return unified
 
-    async def _register(self, ws: WebSocketServerProtocol) -> Optional[Dict[str, Any]]:
+    async def _register(self, ws: WebSocketServerProtocol) -> dict[str, Any] | None:
         raw = await ws.recv()
         try:
             meta = json.loads(raw)
@@ -125,7 +126,7 @@ class Intermediary:
             await ws.send(json.dumps({"error": "unknown registration type"}))
             return None
 
-    async def _notify_watchers(self, message: dict):
+    async def _notify_watchers(self, message: dict) -> None:
         data = json.dumps(message)
         for name, w in list(self.watchers.items()):
             try:
@@ -134,7 +135,7 @@ class Intermediary:
                 # watcher likely disconnected
                 self.watchers.pop(name, None)
 
-    async def _handle_integration_msg(self, origin_name: str, ws: WebSocketServerProtocol):
+    async def _handle_integration_msg(self, origin_name: str, ws: WebSocketServerProtocol) -> None:
         """
         Integration -> Relay
         Integration sends JSON or plain text messages. We forward to Neuro via on_forward_to_neuro if present.
@@ -196,7 +197,7 @@ class Intermediary:
                 traceback.print_exc()
                 await ws.send(json.dumps({"error": "failed to forward to neuro backend"}))
 
-    async def _handle_watcher_msg(self, watcher_name: str, ws: WebSocketServerProtocol):
+    async def _handle_watcher_msg(self, watcher_name: str, ws: WebSocketServerProtocol) -> None:
         """
         Watcher (Neuro-OS) -> Relay
         Watchers may send commands to integrations through the relay:
@@ -245,7 +246,7 @@ class Intermediary:
             else:
                 await ws.send(json.dumps({"error": "invalid target/cmd"}))
 
-    async def _handler(self, ws: WebSocketServerProtocol):
+    async def _handler(self, ws: WebSocketServerProtocol) -> None:
         reg = await self._register(ws)
         if not reg:
             # registration failed; close
@@ -271,7 +272,7 @@ class Intermediary:
                 self.watchers.pop(name, None)
                 await self._notify_watchers({"event": "neuroos_disconnected", "name": name})
 
-    async def start(self):
+    async def start(self) -> None:
         """
         Start the intermediary WebSocket server and set an internal 'ready' event when bound.
         """
@@ -299,11 +300,11 @@ class Intermediary:
             self._ready_event.set()
             raise
 
-    async def send_outbound(self, payload: dict):
-        self.nakurity_outbound_client
+    async def send_outbound(self, payload: dict) -> None:
+        await self.nakurity_outbound_client(payload)
 
     # Helpers to send messages to integrations from the server layer
-    async def send_to_integration(self, name: str, payload: dict):
+    async def send_to_integration(self, name: str, payload: dict) -> None:
         ws = self.integrations.get(name)
         if not ws:
             # queue if not connected
@@ -313,7 +314,7 @@ class Intermediary:
             return
         await ws.send(json.dumps(payload))
 
-    async def retry_queue(self):
+    async def retry_queue(self) -> None:
         """Periodically retry sending queued messages."""
         while True:
             if not self.queue.empty():
@@ -329,14 +330,14 @@ class Intermediary:
                     await self.queue.put((name, payload))
             await asyncio.sleep(5)
 
-    async def broadcast(self, payload: dict):
+    async def broadcast(self, payload: dict) -> None:
         for name, ws in list(self.integrations.items()):
             try:
                 await ws.send(json.dumps(payload))
             except Exception:
                 self.integrations.pop(name, None)
 
-    async def wait_until_ready(self, timeout: float = 5.0):
+    async def wait_until_ready(self, timeout: float = 5.0) -> None:
         """Await until the server is ready (bounded) or raise on timeout."""
         if self._ready_event is None:
             # start() hasn't been called yet; immediate return or create+wait might be used

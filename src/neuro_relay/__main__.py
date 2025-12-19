@@ -1,14 +1,3 @@
-# src/dev/nakurity/__main__.py
-import asyncio
-import signal
-
-from neuro_relay.intermediary import Intermediary
-from neuro_relay.server import NakurityBackend
-from neuro_relay.client import connect_outbound
-from neuro_relay.intercept_proxy import InterceptProxy, config_from_yaml
-from neuro_relay.utils.loadconfig import load_config
-from neuro_relay.linker import NakurityLink
-
 """
 Entrypoint: runs intermediary (ws://127.0.0.1:8765) and the relay server (nakurity-backend) (ws://127.0.0.1:8000)
 Neuro Integrations would connect to 127.0.0.1:8000 (nakurity-backend).
@@ -18,10 +7,20 @@ And Intermediary runs the Nakurity Client which connects to the neuro backend,
     and forwards all neuro integrations connected to the Nakurity Backend
 """
 
-cfg = load_config()
+from __future__ import annotations
 
+import asyncio
+import signal
+from neuro_relay.intermediary import Intermediary
+from neuro_relay.server import NakurityBackend
+from neuro_relay.client import connect_outbound
+from neuro_relay.intercept_proxy import InterceptProxy, config_from_yaml
+from neuro_relay.utils import load_config
+from neuro_relay.linker import NakurityLink
+from neuro_relay.utils import get_config_loader, apply_trace_config
+from types import FrameType
+from collections.abc import Callable
 import os
-
 import re
 import sys
 import linecache
@@ -29,6 +28,12 @@ import inspect
 import time
 from pathlib import Path
 from datetime import datetime
+
+
+
+cfg = load_config()
+
+
 
 # === CONFIGURATION ===
 PROJECT_ROOT = Path(__file__).parents[2].resolve()
@@ -44,7 +49,7 @@ MAX_STACK_DEPTH = 12
 start_time = time.perf_counter()
 
 # === COLOR UTILITIES ===
-def color(txt, fg=None, style=None):
+def color(txt: str, fg: str | None = None, style: str | None = None) -> str:
     if not USE_COLOR:
         return txt
     codes = {
@@ -57,19 +62,19 @@ def color(txt, fg=None, style=None):
     return f"{codes.get(style, '')}{codes.get(fg, '')}{txt}{codes['reset']}"
 
 # === FORMATTING HELPERS ===
-def short(v):
+def short(v: object) -> str:
     s = repr(v)
     return s if len(s) <= MAX_VALUE_LEN else s[:MAX_VALUE_LEN - 3] + "..."
 
-def now():
+def now() -> str:
     return f"{(time.perf_counter() - start_time):6.3f}s"
 
-def fmt_path(rel, lineno):
+def fmt_path(rel: Path, lineno: int) -> str:
     if SHOW_FILE_PATH:
         return f"{rel}:{lineno}"
     return f"{rel.name}:{lineno}"
 
-def fmt_locals(locals_dict):
+def fmt_locals(locals_dict: dict[str, object]) -> str:
     items = [
         f"{color(k, 'blue')}={color(short(v), 'gray')}"
         for k, v in locals_dict.items()
@@ -77,7 +82,7 @@ def fmt_locals(locals_dict):
     ]
     return ", ".join(items[:MAX_LOCALS])
 
-def write_log(line):
+def write_log(line: str) -> None:
     with open(LOG_PATH, "a", encoding="utf-8") as f:
         f.write(line + "\n")
 
@@ -86,11 +91,11 @@ TRACE_INCLUDE = ["src/dev/nakurity", "src/dev/tests"]
 TRACE_EVENTS = {"call", "return", "exception", "line"}  # include line events for verbose debugging
 TRACE_EXCLUDE_FUNCS = {"write_log", "trace"}
 
-def plain(txt):
+def plain(txt: str) -> str:
     """Strip ANSI codes for file output."""
     return re.sub(r"\x1b\[[0-9;]*m", "", txt)
 
-def trace(frame, event, arg):
+def trace(frame: FrameType, event: str, arg) -> Callable[[FrameType, str, Any], Any]:
     try:
         filename = Path(frame.f_code.co_filename).resolve()
     except Exception:
@@ -159,7 +164,6 @@ def trace(frame, event, arg):
     return trace
 
 # Apply trace configuration from config.yaml
-from ..utils.config_loader import get_config_loader, apply_trace_config
 config_loader = get_config_loader()
 apply_trace_config(trace)
 if config_loader.is_trace_enabled():
@@ -178,7 +182,7 @@ PORT = {
     "nakurity-client": int(cfg.get("nakurity-client", {}).get("port", 8000)),
 }
 
-async def main():
+async def main() -> None:
     intermediary = Intermediary(host=HOST.get("intermediary"), port=PORT.get("intermediary"))
     nakurity_backend = NakurityBackend(intermediary)
 
@@ -296,6 +300,11 @@ async def main():
         t.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
 
-if __name__ == "__main__":
+
+def run() -> None:
     print("PID:", os.getpid())
     asyncio.run(main())
+    
+
+if __name__ == "__main__":
+    run()

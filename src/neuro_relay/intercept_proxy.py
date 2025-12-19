@@ -6,7 +6,7 @@ from typing import List, Optional
 
 import websockets
 
-from ..utils.loadconfig import load_config
+from neuro_relay.utils import load_config
 
 
 data_default_match = ["startup", "actions/register", "context"]

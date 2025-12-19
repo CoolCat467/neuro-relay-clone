@@ -1,22 +1,3 @@
-# src/dev/nakurity/server.py
-import asyncio
-import json
-import traceback
-from typing import Optional, Tuple
-from ssl import SSLContext
-import websockets
-
-# these imports come from the neuro-api package
-from neuro_api.server import (
-    AbstractRecordingNeuroServerClient,
-    AbstractHandlerNeuroServerClient,
-    AbstractNeuroServerClient,
-    ActionResultData,
-)
-from neuro_api.api import NeuroAction
-
-from .intermediary import Intermediary
-
 """
 Nakurity Backend acts like a Neuro backend. When Neuro-sama (or the SDK client)
 connects and asks the server to choose an action, this server asks the intermediary
@@ -25,11 +6,30 @@ connects and asks the server to choose an action, this server asks the intermedi
 You must adapt method names to the exact neuro-api version; this matches the docs you shared.
 """
 
+from __future__ import annotations
+
+import asyncio
+import json
+import traceback
+from typing import Optional, Tuple
+from ssl import SSLContext
+import websockets
+from neuro_api.server import (
+    AbstractRecordingNeuroServerClient,
+    AbstractHandlerNeuroServerClient,
+    AbstractNeuroServerClient,
+    ActionResultData,
+)
+from neuro_api.api import NeuroAction
+from neuro_relay.intermediary import Intermediary
+
+
+
 class NakurityBackend(
-        AbstractRecordingNeuroServerClient,
-        AbstractHandlerNeuroServerClient,
-        AbstractNeuroServerClient,
-    ):
+    AbstractRecordingNeuroServerClient,
+    AbstractHandlerNeuroServerClient,
+    AbstractNeuroServerClient,
+):
     def __init__(self, intermediary: Intermediary):
         super().__init__()
         self.intermediary = intermediary
