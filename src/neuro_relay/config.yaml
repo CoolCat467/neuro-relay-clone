@@ -21,7 +21,7 @@ debug:
       - "_notify_watchers"
     events:
       - "call"
-      - "return" 
+      - "return"
       - "exception"
       # - "line"  # Uncomment for very verbose line-by-line tracing
   logging:

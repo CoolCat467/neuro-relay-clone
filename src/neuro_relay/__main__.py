@@ -1,5 +1,4 @@
-"""
-Entrypoint: runs intermediary (ws://127.0.0.1:8765) and the relay server (nakurity-backend) (ws://127.0.0.1:8000)
+"""Entrypoint: runs intermediary (ws://127.0.0.1:8765) and the relay server (nakurity-backend) (ws://127.0.0.1:8000)
 Neuro Integrations would connect to 127.0.0.1:8000 (nakurity-backend).
 Neuro-OS and its integrations connect to 127.0.0.1:8765.
 
@@ -10,29 +9,31 @@ And Intermediary runs the Nakurity Client which connects to the neuro backend,
 from __future__ import annotations
 
 import asyncio
-import signal
-from neuro_relay.intermediary import Intermediary
-from neuro_relay.server import NakurityBackend
-from neuro_relay.client import connect_outbound
-from neuro_relay.intercept_proxy import InterceptProxy, config_from_yaml
-from neuro_relay.utils import load_config
-from neuro_relay.linker import NakurityLink
-from neuro_relay.utils import get_config_loader, apply_trace_config
-from types import FrameType
-from collections.abc import Callable
+import inspect
+import linecache
 import os
 import re
-import sys
-import linecache
-import inspect
+import signal
 import time
 from pathlib import Path
-from datetime import datetime
+from typing import TYPE_CHECKING, Any
 
+from neuro_relay.client import connect_outbound
+from neuro_relay.intercept_proxy import InterceptProxy, config_from_yaml
+from neuro_relay.intermediary import Intermediary
+from neuro_relay.linker import NakurityLink
+from neuro_relay.server import NakurityBackend
+from neuro_relay.utils import (
+    apply_trace_config,
+    get_config_loader,
+    load_config,
+)
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import FrameType
 
 cfg = load_config()
-
 
 
 # === CONFIGURATION ===
@@ -48,31 +49,40 @@ MAX_STACK_DEPTH = 12
 
 start_time = time.perf_counter()
 
+
 # === COLOR UTILITIES ===
 def color(txt: str, fg: str | None = None, style: str | None = None) -> str:
     if not USE_COLOR:
         return txt
     codes = {
-        "reset": "\033[0m", "bold": "\033[1m",
-        "gray": "\033[90m", "red": "\033[91m",
-        "green": "\033[92m", "yellow": "\033[93m",
-        "blue": "\033[94m", "magenta": "\033[95m",
+        "reset": "\033[0m",
+        "bold": "\033[1m",
+        "gray": "\033[90m",
+        "red": "\033[91m",
+        "green": "\033[92m",
+        "yellow": "\033[93m",
+        "blue": "\033[94m",
+        "magenta": "\033[95m",
         "cyan": "\033[96m",
     }
     return f"{codes.get(style, '')}{codes.get(fg, '')}{txt}{codes['reset']}"
 
+
 # === FORMATTING HELPERS ===
 def short(v: object) -> str:
     s = repr(v)
-    return s if len(s) <= MAX_VALUE_LEN else s[:MAX_VALUE_LEN - 3] + "..."
+    return s if len(s) <= MAX_VALUE_LEN else s[: MAX_VALUE_LEN - 3] + "..."
+
 
 def now() -> str:
     return f"{(time.perf_counter() - start_time):6.3f}s"
+
 
 def fmt_path(rel: Path, lineno: int) -> str:
     if SHOW_FILE_PATH:
         return f"{rel}:{lineno}"
     return f"{rel.name}:{lineno}"
+
 
 def fmt_locals(locals_dict: dict[str, object]) -> str:
     items = [
@@ -82,32 +92,45 @@ def fmt_locals(locals_dict: dict[str, object]) -> str:
     ]
     return ", ".join(items[:MAX_LOCALS])
 
+
 def write_log(line: str) -> None:
     with open(LOG_PATH, "a", encoding="utf-8") as f:
         f.write(line + "\n")
 
+
 # === MAIN TRACER ===
 TRACE_INCLUDE = ["src/dev/nakurity", "src/dev/tests"]
-TRACE_EVENTS = {"call", "return", "exception", "line"}  # include line events for verbose debugging
+TRACE_EVENTS = {
+    "call",
+    "return",
+    "exception",
+    "line",
+}  # include line events for verbose debugging
 TRACE_EXCLUDE_FUNCS = {"write_log", "trace"}
+
 
 def plain(txt: str) -> str:
     """Strip ANSI codes for file output."""
     return re.sub(r"\x1b\[[0-9;]*m", "", txt)
 
-def trace(frame: FrameType, event: str, arg) -> Callable[[FrameType, str, Any], Any]:
+
+def trace(
+    frame: FrameType,
+    event: str,
+    arg,
+) -> Callable[[FrameType, str, Any], Any]:
     try:
         filename = Path(frame.f_code.co_filename).resolve()
     except Exception:
-        return
+        return None
 
     try:
         filename.relative_to(PROJECT_ROOT)
     except ValueError:
-        return
+        return None
 
     rel = filename.relative_to(PROJECT_ROOT)
-    rel_posix = rel.as_posix()
+    rel.as_posix()
     func = frame.f_code.co_name
     depth = len(inspect.stack(0)) - 1
     indent = "│  " * (depth % MAX_STACK_DEPTH)
@@ -124,7 +147,9 @@ def trace(frame: FrameType, event: str, arg) -> Callable[[FrameType, str, Any], 
     # === CALL ===
     if event == "call":
         args, _, _, values = inspect.getargvalues(frame)
-        arg_str = ", ".join(f"{a}={short(values[a])}" for a in args if a in values)
+        arg_str = ", ".join(
+            f"{a}={short(values[a])}" for a in args if a in values
+        )
         header = (
             f"\n{indent}{color('╭▶', 'cyan', 'bold')} "
             f"{color(func, 'green', 'bold')}() "
@@ -163,17 +188,21 @@ def trace(frame: FrameType, event: str, arg) -> Callable[[FrameType, str, Any], 
 
     return trace
 
+
 # Apply trace configuration from config.yaml
 config_loader = get_config_loader()
 apply_trace_config(trace)
 if config_loader.is_trace_enabled():
-    print(color(f"🧠 SmartTrace enabled", "magenta", "bold"))
+    print(color("🧠 SmartTrace enabled", "magenta", "bold"))
 else:
-    print(color(f"🧠 SmartTrace disabled by configuration", "yellow", "bold"))
+    print(color("🧠 SmartTrace disabled by configuration", "yellow", "bold"))
 
 HOST = {
     "intermediary": cfg.get("intermediary", {}).get("host", "127.0.0.1"),
-    "nakurity-backend": cfg.get("nakurity-backend", {}).get("host", "127.0.0.1"),
+    "nakurity-backend": cfg.get("nakurity-backend", {}).get(
+        "host",
+        "127.0.0.1",
+    ),
     "nakurity-client": cfg.get("nakurity-client", {}).get("host", "127.0.0.1"),
 }
 PORT = {
@@ -182,8 +211,12 @@ PORT = {
     "nakurity-client": int(cfg.get("nakurity-client", {}).get("port", 8000)),
 }
 
+
 async def main() -> None:
-    intermediary = Intermediary(host=HOST.get("intermediary"), port=PORT.get("intermediary"))
+    intermediary = Intermediary(
+        host=HOST.get("intermediary"),
+        port=PORT.get("intermediary"),
+    )
     nakurity_backend = NakurityBackend(intermediary)
 
     # start intermediary first and wait for it to be listening
@@ -196,14 +229,16 @@ async def main() -> None:
     except asyncio.TimeoutError:
         print("[Error] intermediary failed to start within timeout")
         return
-    
-    # now start the backend (it will be able to connect to the intermediary or be discoverable)
-    nakurity_task = asyncio.create_task(nakurity_backend.run_server(
-        host=HOST.get("nakurity-backend"),
-        port=PORT.get("nakurity-backend")
-    ))
 
-    tasks = [intermediary_task, nakurity_task] 
+    # now start the backend (it will be able to connect to the intermediary or be discoverable)
+    nakurity_task = asyncio.create_task(
+        nakurity_backend.run_server(
+            host=HOST.get("nakurity-backend"),
+            port=PORT.get("nakurity-backend"),
+        ),
+    )
+
+    tasks = [intermediary_task, nakurity_task]
 
     # Optional: start intercept proxy if enabled in config
     ip_cfg = cfg.get("intercept-proxy", {}) or {}
@@ -216,12 +251,14 @@ async def main() -> None:
     # start nakurity client (outbound) as a background task, give it a forwarding callback
     # We pass the backend's intermediary forwarder so inbound messages from the real Neuro
     # are forwarded into the relay pipeline.
-    outbound_uri = f"ws://{HOST.get('nakurity-client')}:{PORT.get('nakurity-client')}"
+    outbound_uri = (
+        f"ws://{HOST.get('nakurity-client')}:{PORT.get('nakurity-client')}"
+    )
     # create a background task which will attach a NakurityClient to the loop
     client = None
     nk_link = None
     reconnect_in_progress = False
-    
+
     async def setup_client_and_link(new_client):
         nonlocal nk_link, client
         client = new_client
@@ -236,36 +273,46 @@ async def main() -> None:
             print("[Main] NakurityLink attached to intermediary")
             # Set up reconnection callback
             client._reconnect_callback = reconnect_client
-    
+
     async def reconnect_client():
         nonlocal reconnect_in_progress, client, nk_link
         if reconnect_in_progress:
             return
         reconnect_in_progress = True
-        
+
         print("[Main] Connection lost, attempting to reconnect...")
         # Clean up old client
-        if client and hasattr(client, '_reader_task') and client._reader_task:
+        if client and hasattr(client, "_reader_task") and client._reader_task:
             client._reader_task.cancel()
         if nk_link:
             await nk_link.stop()
             intermediary.nakurity_outbound_client = None
-        
+
         # Attempt reconnection
-        new_client = await connect_outbound(outbound_uri, nakurity_backend._handle_intermediary_forward)
+        new_client = await connect_outbound(
+            outbound_uri,
+            nakurity_backend._handle_intermediary_forward,
+        )
         if new_client:
             print("[Main] Reconnection successful")
             await setup_client_and_link(new_client)
         else:
-            print("[Main] Reconnection failed, relay will continue without Neuro backend")
-        
+            print(
+                "[Main] Reconnection failed, relay will continue without Neuro backend",
+            )
+
         reconnect_in_progress = False
-    
+
     async def start_outbound():
         # pass backend forwarder so remote Neuro actions flow into our pipeline
-        new_client = await connect_outbound(outbound_uri, nakurity_backend._handle_intermediary_forward)
+        new_client = await connect_outbound(
+            outbound_uri,
+            nakurity_backend._handle_intermediary_forward,
+        )
         if new_client is None:
-            print("[Main] outbound client failed to connect initially, will retry on demand")
+            print(
+                "[Main] outbound client failed to connect initially, will retry on demand",
+            )
         else:
             await setup_client_and_link(new_client)
 
@@ -285,13 +332,16 @@ async def main() -> None:
     except NotImplementedError:
         # Windows fallback: use add_reader on stdin
         import threading
+
         def wait_for_ctrl_c():
             import time
+
             try:
                 while True:
                     time.sleep(0.2)
             except KeyboardInterrupt:
                 _stop()
+
         threading.Thread(target=wait_for_ctrl_c, daemon=True).start()
 
     await stop
@@ -304,7 +354,7 @@ async def main() -> None:
 def run() -> None:
     print("PID:", os.getpid())
     asyncio.run(main())
-    
+
 
 if __name__ == "__main__":
     run()

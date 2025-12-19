@@ -1,5 +1,4 @@
-"""
-Intermediary WebSocket server:
+"""Intermediary WebSocket server:
 - Accepts connections from Neuro-OS (type="neuro-os") and other integrations (type="integration")
 - First message must be registration JSON:
   {"type": "neuro-os" | "integration", "name": "<human-name>"}
@@ -8,35 +7,48 @@ Intermediary WebSocket server:
 
 from __future__ import annotations
 
-import pickle
-from pathlib import Path
 import asyncio
 import json
+import pickle
 import traceback
-from typing import Dict, Any, Optional
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
 import websockets
-from websockets.server import WebSocketServerProtocol
+
 from neuro_relay.utils import load_config
-from neuro_relay.linker import NakurityLink
 
+if TYPE_CHECKING:
+    from websockets.server import WebSocketServerProtocol
 
+    from neuro_relay.linker import NakurityLink
 
 cfg = load_config()
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 
-QUEUE_FILE = Path(cfg.get("intermediary", {}).get("relay_queue", "relay_message_queue.pkl"))
-AUTH_TOKEN = cfg.get("intermediary", {}).get("auth_token", "super-secret-token")
+QUEUE_FILE = Path(
+    cfg.get("intermediary", {}).get("relay_queue", "relay_message_queue.pkl"),
+)
+AUTH_TOKEN = cfg.get("intermediary", {}).get(
+    "auth_token",
+    "super-secret-token",
+)
+
 
 class Intermediary:
-    def __init__(self, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> None:
+    def __init__(
+        self,
+        host: str = DEFAULT_HOST,
+        port: int = DEFAULT_PORT,
+    ) -> None:
         self.host = host
         self.port = port
         # name -> websocket for integrations
-        self.integrations: Dict[str, WebSocketServerProtocol] = {}
+        self.integrations: dict[str, WebSocketServerProtocol] = {}
         # neuro-os watchers (could be multiple monitoring UIs)
-        self.watchers: Dict[str, WebSocketServerProtocol] = {}
+        self.watchers: dict[str, WebSocketServerProtocol] = {}
 
         # internal routing hooks (can be replaced by Neuro-OS)
         # `forward_to_neuro` should be an async callable taking (payload: dict) -> optional response
@@ -48,12 +60,12 @@ class Intermediary:
         self._load_persisted_queue()
 
         # waits until other asyncio tasks are ready
-        self._ready_event: Optional[asyncio.Event] = None
-        
+        self._ready_event: asyncio.Event | None = None
+
         # Intermediary saves an action registry and converts them into a unified action context
         # for neuro to use, that context will contain all actions from all connected integrations
         # from the Nakurity Backend.
-        self.action_registry: Dict[str, Dict[str, Any]] = {}
+        self.action_registry: dict[str, dict[str, Any]] = {}
 
         self.nakurity_outbound_client: NakurityLink
 
@@ -86,7 +98,10 @@ class Intermediary:
                 unified[f"{integration}.{act_name}"] = schema
         return unified
 
-    async def _register(self, ws: WebSocketServerProtocol) -> dict[str, Any] | None:
+    async def _register(
+        self,
+        ws: WebSocketServerProtocol,
+    ) -> dict[str, Any] | None:
         raw = await ws.recv()
         try:
             meta = json.loads(raw)
@@ -96,7 +111,11 @@ class Intermediary:
 
         token = meta.get("auth_token")
         # Check auth: either regular token or neuro-os special token
-        neuro_os_token = cfg.get("dependency-authentication", {}).get("neuro-os", {}).get("auth_token")
+        neuro_os_token = (
+            cfg.get("dependency-authentication", {})
+            .get("neuro-os", {})
+            .get("auth_token")
+        )
         if token != AUTH_TOKEN and token != neuro_os_token:
             await ws.send(json.dumps({"error": "invalid auth token"}))
             await ws.close()
@@ -107,24 +126,30 @@ class Intermediary:
 
         if typ == "integration":
             self.integrations[name] = ws
-            await self._notify_watchers({
-                "event": "integration_connected",
-                "name": name
-            })
+            await self._notify_watchers(
+                {"event": "integration_connected", "name": name},
+            )
             return {"type": "integration", "name": name}
-        elif typ == "neuro-os":
+        if typ == "neuro-os":
             self.watchers[name] = ws
             # Check if Neuro OS has special auth token for enhanced privileges
-            has_special_privileges = (token == neuro_os_token)
-            await self._notify_watchers({
-                "event": "neuroos_connected",
+            has_special_privileges = token == neuro_os_token
+            await self._notify_watchers(
+                {
+                    "event": "neuroos_connected",
+                    "name": name,
+                    "privileges": "enhanced"
+                    if has_special_privileges
+                    else "standard",
+                },
+            )
+            return {
+                "type": "neuro-os",
                 "name": name,
-                "privileges": "enhanced" if has_special_privileges else "standard"
-            })
-            return {"type": "neuro-os", "name": name, "privileges": has_special_privileges}
-        else:
-            await ws.send(json.dumps({"error": "unknown registration type"}))
-            return None
+                "privileges": has_special_privileges,
+            }
+        await ws.send(json.dumps({"error": "unknown registration type"}))
+        return None
 
     async def _notify_watchers(self, message: dict) -> None:
         data = json.dumps(message)
@@ -135,12 +160,15 @@ class Intermediary:
                 # watcher likely disconnected
                 self.watchers.pop(name, None)
 
-    async def _handle_integration_msg(self, origin_name: str, ws: WebSocketServerProtocol) -> None:
-        """
-        Integration -> Relay
+    async def _handle_integration_msg(
+        self,
+        origin_name: str,
+        ws: WebSocketServerProtocol,
+    ) -> None:
+        """Integration -> Relay
         Integration sends JSON or plain text messages. We forward to Neuro via on_forward_to_neuro if present.
         Expected integration message shape:
-            {"action":"name", "params": {...}, "meta": {...}}
+            {"action":"name", "params": {...}, "meta": {...}}.
         """
         async for raw in ws:
             # handle binary frames (e.g., file uploads)
@@ -148,13 +176,17 @@ class Intermediary:
                 filename = f"upload_{origin_name}.bin"
                 with open(filename, "wb") as f:
                     f.write(raw)
-                print(f"[Relay:{origin_name}] received binary frame ({len(raw)} bytes)")
-                await self._notify_watchers({
-                    "event": "binary_received",
-                    "from": origin_name,
-                    "size": len(raw),
-                    "file": filename
-                })
+                print(
+                    f"[Relay:{origin_name}] received binary frame ({len(raw)} bytes)",
+                )
+                await self._notify_watchers(
+                    {
+                        "event": "binary_received",
+                        "from": origin_name,
+                        "size": len(raw),
+                        "file": filename,
+                    },
+                )
                 continue
 
             try:
@@ -163,72 +195,111 @@ class Intermediary:
                 # treat as raw text
                 payload = {"action": "raw_text", "raw": raw}
             # notify watchers
-            await self._notify_watchers({
-                "event": "integration_message",
-                "from": origin_name,
-                "payload": payload
-            })
+            await self._notify_watchers(
+                {
+                    "event": "integration_message",
+                    "from": origin_name,
+                    "payload": payload,
+                },
+            )
 
             # Check for action registration
             if payload.get("event") == "register_actions":
                 schema = payload.get("actions", {})
                 self.action_registry[origin_name] = schema
-                print(f"[Intermediary] Registered actions from {origin_name}: {list(schema.keys())}")
-                await self._notify_watchers({
-                    "event": "integration_registered_actions",
-                    "from": origin_name,
-                    "actions": list(schema.keys())
-                })
+                print(
+                    f"[Intermediary] Registered actions from {origin_name}: {list(schema.keys())}",
+                )
+                await self._notify_watchers(
+                    {
+                        "event": "integration_registered_actions",
+                        "from": origin_name,
+                        "actions": list(schema.keys()),
+                    },
+                )
                 # keep registration local for multiplexing; do not forward to real Neuro here
                 continue
-            
-            print(f"[Intermediary] forwarding payload from {origin_name} to Nakurity Client → Neuro Backend: {payload!r}")
+
+            print(
+                f"[Intermediary] forwarding payload from {origin_name} to Nakurity Client → Neuro Backend: {payload!r}",
+            )
 
             # Forward to the real Neuro backend via Nakurity Client (outbound)
             try:
-                if hasattr(self, "nakurity_outbound_client") and self.nakurity_outbound_client:
-                    await self.nakurity_outbound_client.send_event({
-                        "event": "integration_message",
-                        "from": origin_name,
-                        "data": payload
-                    })
-                    print(f"[Intermediary] sent to Nakurity Client")
+                if (
+                    hasattr(self, "nakurity_outbound_client")
+                    and self.nakurity_outbound_client
+                ):
+                    await self.nakurity_outbound_client.send_event(
+                        {
+                            "event": "integration_message",
+                            "from": origin_name,
+                            "data": payload,
+                        },
+                    )
+                    print("[Intermediary] sent to Nakurity Client")
             except Exception:
                 traceback.print_exc()
-                await ws.send(json.dumps({"error": "failed to forward to neuro backend"}))
+                await ws.send(
+                    json.dumps(
+                        {"error": "failed to forward to neuro backend"},
+                    ),
+                )
 
-    async def _handle_watcher_msg(self, watcher_name: str, ws: WebSocketServerProtocol) -> None:
-        """
-        Watcher (Neuro-OS) -> Relay
+    async def _handle_watcher_msg(
+        self,
+        watcher_name: str,
+        ws: WebSocketServerProtocol,
+    ) -> None:
+        """Watcher (Neuro-OS) -> Relay
         Watchers may send commands to integrations through the relay:
           {"target":"spotify", "cmd":{"action":"play","params":{...}}}
         Enhanced Neuro-OS can also send messages directly to Neuro backend:
-          {"direct_to_neuro": true, "payload": {...}}
+          {"direct_to_neuro": true, "payload": {...}}.
         """
         async for raw in ws:
             try:
                 payload = json.loads(raw)
             except Exception:
-                await ws.send(json.dumps({"error": "watcher messages must be JSON"}))
+                await ws.send(
+                    json.dumps({"error": "watcher messages must be JSON"}),
+                )
                 continue
 
             # Check for direct-to-neuro message (enhanced privilege)
             if payload.get("direct_to_neuro") and payload.get("payload"):
-                print(f"[Intermediary] {watcher_name} sending direct message to Neuro backend")
+                print(
+                    f"[Intermediary] {watcher_name} sending direct message to Neuro backend",
+                )
                 # Forward directly to Nakurity Client → Neuro Backend
                 try:
-                    if hasattr(self, "nakurity_outbound_client") and self.nakurity_outbound_client:
-                        await self.nakurity_outbound_client.send_event({
-                            "event": "neuroos_direct_message",
-                            "from": watcher_name,
-                            "data": payload["payload"]
-                        })
-                        await ws.send(json.dumps({"status": "forwarded_to_neuro"}))
+                    if (
+                        hasattr(self, "nakurity_outbound_client")
+                        and self.nakurity_outbound_client
+                    ):
+                        await self.nakurity_outbound_client.send_event(
+                            {
+                                "event": "neuroos_direct_message",
+                                "from": watcher_name,
+                                "data": payload["payload"],
+                            },
+                        )
+                        await ws.send(
+                            json.dumps({"status": "forwarded_to_neuro"}),
+                        )
                     else:
-                        await ws.send(json.dumps({"error": "neuro backend not available"}))
+                        await ws.send(
+                            json.dumps(
+                                {"error": "neuro backend not available"},
+                            ),
+                        )
                 except Exception:
                     traceback.print_exc()
-                    await ws.send(json.dumps({"error": "failed to forward to neuro backend"}))
+                    await ws.send(
+                        json.dumps(
+                            {"error": "failed to forward to neuro backend"},
+                        ),
+                    )
                 continue
 
             # Regular integration targeting
@@ -236,13 +307,16 @@ class Intermediary:
             cmd = payload.get("cmd")
             if target and cmd and target in self.integrations:
                 try:
-                    await self.integrations[target].send(json.dumps({
-                        "from_watcher": watcher_name,
-                        "cmd": cmd
-                    }))
+                    await self.integrations[target].send(
+                        json.dumps({"from_watcher": watcher_name, "cmd": cmd}),
+                    )
                     await ws.send(json.dumps({"status": "sent"}))
                 except Exception:
-                    await ws.send(json.dumps({"error": "failed to deliver to integration"}))
+                    await ws.send(
+                        json.dumps(
+                            {"error": "failed to deliver to integration"},
+                        ),
+                    )
             else:
                 await ws.send(json.dumps({"error": "invalid target/cmd"}))
 
@@ -267,15 +341,17 @@ class Intermediary:
             # cleanup
             if typ == "integration":
                 self.integrations.pop(name, None)
-                await self._notify_watchers({"event": "integration_disconnected", "name": name})
+                await self._notify_watchers(
+                    {"event": "integration_disconnected", "name": name},
+                )
             else:
                 self.watchers.pop(name, None)
-                await self._notify_watchers({"event": "neuroos_disconnected", "name": name})
+                await self._notify_watchers(
+                    {"event": "neuroos_disconnected", "name": name},
+                )
 
     async def start(self) -> None:
-        """
-        Start the intermediary WebSocket server and set an internal 'ready' event when bound.
-        """
+        """Start the intermediary WebSocket server and set an internal 'ready' event when bound."""
         asyncio.create_task(self.retry_queue())
 
         # ensure we have an event users can await to know when server is ready
@@ -283,7 +359,11 @@ class Intermediary:
 
         try:
             # start the server explicitly (not using `async with` so we can set ready event immediately)
-            server = await websockets.serve(self._handler, self.host, self.port)
+            server = await websockets.serve(
+                self._handler,
+                self.host,
+                self.port,
+            )
             # websockets.serve returns a Serve object and it has .wait_closed(); the server is now bound
             print(f"[Intermediary] listening on ws://{self.host}:{self.port}")
             self._ready_event.set()
@@ -291,7 +371,9 @@ class Intermediary:
             # keep serving until server is closed
             asyncio.create_task(server.wait_closed())
         except OSError as e:
-            print(f"[Intermediary] Failed to start on ws://{self.host}:{self.port} -> {e}")
+            print(
+                f"[Intermediary] Failed to start on ws://{self.host}:{self.port} -> {e}",
+            )
             self._ready_event.set()  # unblock waiters even if failed
             raise
         except Exception as e:
@@ -322,7 +404,9 @@ class Intermediary:
                 if name in self.integrations:
                     try:
                         await self.integrations[name].send(json.dumps(payload))
-                        print(f"[Intermediary] Resent queued message to {name}")
+                        print(
+                            f"[Intermediary] Resent queued message to {name}",
+                        )
                     except Exception:
                         # put back for later
                         await self.queue.put((name, payload))

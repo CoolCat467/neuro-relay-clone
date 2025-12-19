@@ -1,6 +1,6 @@
 # 🧠 Neuro Relay
 
-**Neuro Relay** is a modular integration bridge designed to help the **Neuro backend** manage and coordinate multiple concurrent **Neuro integrations** (e.g., external clients, Neuro-OS, game adapters, UI extensions).  
+**Neuro Relay** is a modular integration bridge designed to help the **Neuro backend** manage and coordinate multiple concurrent **Neuro integrations** (e.g., external clients, Neuro-OS, game adapters, UI extensions).
 It sits between Neuro’s main backend and external integrations, handling routing, authentication, and persistent queuing.
 
 ---
@@ -9,18 +9,18 @@ It sits between Neuro’s main backend and external integrations, handling routi
 
 Neuro Relay is composed of **three primary layers**:
 
-1. **🛰️ Intermediary**  
+1. **🛰️ Intermediary**
    A WebSocket-based message router that connects:
    - **Neuro-OS watchers** (UI/monitoring clients)
    - **Integration clients** (individual apps or modules)
    It handles authentication, message forwarding, and queue persistence.
 
-2. **🧩 Nakurity Backend (Relay Server)**  
-   Acts as a *mock or proxy Neuro backend*, implementing the `neuro_api.server` interfaces.  
+2. **🧩 Nakurity Backend (Relay Server)**
+   Acts as a *mock or proxy Neuro backend*, implementing the `neuro_api.server` interfaces.
    It receives Neuro API calls (e.g., “choose_action”) and delegates decision-making to connected integrations via the Intermediary.
 
-3. **🌐 Nakurity Client (Optional)**  
-   A relay client that can connect **outbound** to a real Neuro backend if needed —  
+3. **🌐 Nakurity Client (Optional)**
+   A relay client that can connect **outbound** to a real Neuro backend if needed —
    useful when extending or mirroring a live Neuro instance.
 
 Together, these components make Neuro Relay capable of managing **many integration connections simultaneously** while maintaining reliable routing and queue persistence.

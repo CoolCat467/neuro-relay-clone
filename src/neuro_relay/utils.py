@@ -194,7 +194,9 @@ def load_config() -> dict[str, Any]:
             project_root = parent
             break
     else:
-        raise RuntimeError("Could not locate 'windows-api' directory above this file.")
+        raise RuntimeError(
+            "Could not locate 'windows-api' directory above this file.",
+        )
 
     # Build path to the YAML config file
     config_path = project_root / "src" / "resources" / "authentication.yaml"
@@ -202,5 +204,5 @@ def load_config() -> dict[str, Any]:
     if not config_path.exists():
         raise FileNotFoundError(f"Config file not found at: {config_path}")
 
-    with open(config_path, "r", encoding="utf-8") as f:
+    with open(config_path, encoding="utf-8") as f:
         return yaml.safe_load(f)
