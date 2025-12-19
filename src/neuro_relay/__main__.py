@@ -2,12 +2,12 @@
 import asyncio
 import signal
 
-from .intermediary import Intermediary
-from .server import NakurityBackend
-from .client import connect_outbound
-from .intercept_proxy import InterceptProxy, config_from_yaml
-from ..utils.loadconfig import load_config
-from .linker import NakurityLink
+from neuro_relay.intermediary import Intermediary
+from neuro_relay.server import NakurityBackend
+from neuro_relay.client import connect_outbound
+from neuro_relay.intercept_proxy import InterceptProxy, config_from_yaml
+from neuro_relay.utils.loadconfig import load_config
+from neuro_relay.linker import NakurityLink
 
 """
 Entrypoint: runs intermediary (ws://127.0.0.1:8765) and the relay server (nakurity-backend) (ws://127.0.0.1:8000)
@@ -21,7 +21,6 @@ And Intermediary runs the Nakurity Client which connects to the neuro backend,
 cfg = load_config()
 
 import os
-print("PID:", os.getpid())
 
 import re
 import sys
@@ -298,4 +297,5 @@ async def main():
     await asyncio.gather(*tasks, return_exceptions=True)
 
 if __name__ == "__main__":
+    print("PID:", os.getpid())
     asyncio.run(main())
